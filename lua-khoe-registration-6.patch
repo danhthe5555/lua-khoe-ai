@@ -1,0 +1,40 @@
+diff --git a/backend/app/main.py b/backend/app/main.py
+index 823576a..2a42dbd 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -108,3 +108,3 @@ class Register(Strict):
+     email: EmailStr
+-    password: str = Field(min_length=12, max_length=128)
++    password: str = Field(min_length=6, max_length=128)
+     name: str = Field(min_length=1, max_length=120)
+diff --git a/backend/tests/test_security.py b/backend/tests/test_security.py
+index 2c1401d..3619044 100644
+--- a/backend/tests/test_security.py
++++ b/backend/tests/test_security.py
+@@ -39,2 +39,16 @@ def test_register_cannot_escalate():
+ 
++def test_registration_password_limits_and_login():
++    client = TestClient(app)
++    profile = {'email': 'registration-limits@example.com', 'name': 'Farmer'}
++    for password in ('abcde', 'x' * 129):
++        assert client.post('/api/v1/auth/register', json={**profile, 'password': password}).status_code == 422
++    for size in (6, 12, 128):
++        credentials = {'email': f'farmer-{size}@example.com', 'password': 'x' * size}
++        result = client.post('/api/v1/auth/register', json={**profile, **credentials})
++        assert result.status_code == 201 and result.json()['role'] == 'farmer'
++        assert client.post('/api/v1/auth/login', json=credentials).status_code == 200
++    reset = {'token': 'x' * 40, 'password': 'abcdef'}
++    assert client.post('/api/v1/auth/reset-password', json=reset).status_code == 422
++
++
+ def test_password_whitespace_is_not_silently_removed():
+diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
+index 8e67767..a6104dc 100644
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -133,3 +133,4 @@ function Home(){
+ }
+-function AuthForm({register=false}:{register?:boolean}){const{refresh}=useContext(Auth);const navigate=useNavigate();const location=useLocation();const returnToPrediction=location.state?.returnToPrediction===true;const[error,setError]=useState('');const[busy,setBusy]=useState(false);const[show,setShow]=useState(false);async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);setBusy(true);setError('');try{if(register){if(f.get('password')!==f.get('confirm'))throw new Error('Hai mật khẩu chưa khớp.');await api('/auth/register','POST',{name:f.get('name'),email:f.get('email'),password:f.get('password')})}const r=await api('/auth/login','POST',{email:f.get('email'),password:f.get('password')});setCsrf(r.csrf);await refresh();const {returnTo,returnRole}=location.state??{};const validReturn=typeof returnTo==='string'&&returnTo.startsWith('/')&&!returnTo.startsWith('//')&&!returnTo.includes(String.fromCharCode(92))&&(!returnRole||returnRole===r.user.role);navigate(validReturn?returnTo:r.user.role==='admin'?'/quan-tri':returnToPrediction?{pathname:'/nhan-dien',search:new URLSearchParams(location.state?.predictionQuery||'').toString()}:'/nhan-dien',{replace:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}}return <div className="auth"><Heading eyebrow="Lúa Khỏe AI" title={register?'Tạo tài khoản':'Chào mừng trở lại'}>Lưu và xem lại các lần nhận diện của bạn.</Heading><Card><form onSubmit={submit}>{register&&<Field label="Tên hiển thị" name="name" required/>}<Field label="Email" name="email" type="email" autoComplete="email" required/><Field label="Mật khẩu" name="password" type={show?'text':'password'} minLength={register?12:1} maxLength={128} autoComplete={register?'new-password':'current-password'} required/>{register&&<Field label="Nhập lại mật khẩu" name="confirm" type={show?'text':'password'} required/>}<label className="check"><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/>Hiện mật khẩu</label>{register&&<p className="muted">Mật khẩu tối thiểu 12 ký tự. Tài khoản đăng ký có vai trò nông dân.</p>}{error&&<Alert error>{error}</Alert>}<Button disabled={busy} type="submit">{busy?'Đang xử lý…':register?'Tạo tài khoản':'Đăng nhập'}</Button></form><div className="row" style={{marginTop:24}}><Link to={register?'/dang-nhap':'/dang-ky'} state={location.state}>{register?'Đã có tài khoản? Đăng nhập':'Chưa có tài khoản? Đăng ký'}</Link><Link to="/quen-mat-khau">Quên mật khẩu</Link></div></Card></div>}
++const registrationMinLength=6;
++function AuthForm({register=false}:{register?:boolean}){const{refresh}=useContext(Auth);const navigate=useNavigate();const location=useLocation();const returnToPrediction=location.state?.returnToPrediction===true;const[error,setError]=useState('');const[busy,setBusy]=useState(false);const[show,setShow]=useState(false);async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=new FormData(e.currentTarget);setBusy(true);setError('');try{if(register){if(Array.from(String(f.get('password')??'')).length<registrationMinLength)throw new Error(`Mật khẩu tối thiểu ${registrationMinLength} ký tự.`);if(f.get('password')!==f.get('confirm'))throw new Error('Hai mật khẩu chưa khớp.');await api('/auth/register','POST',{name:f.get('name'),email:f.get('email'),password:f.get('password')})}const r=await api('/auth/login','POST',{email:f.get('email'),password:f.get('password')});setCsrf(r.csrf);await refresh();const {returnTo,returnRole}=location.state??{};const validReturn=typeof returnTo==='string'&&returnTo.startsWith('/')&&!returnTo.startsWith('//')&&!returnTo.includes(String.fromCharCode(92))&&(!returnRole||returnRole===r.user.role);navigate(validReturn?returnTo:r.user.role==='admin'?'/quan-tri':returnToPrediction?{pathname:'/nhan-dien',search:new URLSearchParams(location.state?.predictionQuery||'').toString()}:'/nhan-dien',{replace:true})}catch(e){setError((e as Error).message)}finally{setBusy(false)}}return <div className="auth"><Heading eyebrow="Lúa Khỏe AI" title={register?'Tạo tài khoản':'Chào mừng trở lại'}>Lưu và xem lại các lần nhận diện của bạn.</Heading><Card><form onSubmit={submit}>{register&&<Field label="Tên hiển thị" name="name" required/>}<Field label="Email" name="email" type="email" autoComplete="email" required/><Field label="Mật khẩu" name="password" type={show?'text':'password'} minLength={register?registrationMinLength:1} maxLength={128} autoComplete={register?'new-password':'current-password'} required/>{register&&<Field label="Nhập lại mật khẩu" name="confirm" type={show?'text':'password'} minLength={registrationMinLength} maxLength={128} autoComplete="new-password" required/>}<label className="check"><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/>Hiện mật khẩu</label>{register&&<p className="muted">Mật khẩu tối thiểu {registrationMinLength} ký tự. Tài khoản đăng ký có vai trò nông dân.</p>}{error&&<Alert error>{error}</Alert>}<Button disabled={busy} type="submit">{busy?'Đang xử lý…':register?'Tạo tài khoản':'Đăng nhập'}</Button></form><div className="row" style={{marginTop:24}}><Link to={register?'/dang-nhap':'/dang-ky'} state={location.state}>{register?'Đã có tài khoản? Đăng nhập':'Chưa có tài khoản? Đăng ký'}</Link><Link to="/quen-mat-khau">Quên mật khẩu</Link></div></Card></div>}
+ function ResetForm({reset=false}:{reset?:boolean}){const[message,setMessage]=useState('');const[busy,setBusy]=useState(false);return <div className="auth"><Heading title={reset?'Đặt lại mật khẩu':'Khôi phục tài khoản'}/><Card><form onSubmit={async e=>{e.preventDefault();setBusy(true);const f=new FormData(e.currentTarget);try{const token=new URLSearchParams(location.hash.slice(1)).get('token');const r=await api(reset?'/auth/reset-password':'/auth/forgot-password','POST',reset?{token,password:f.get('password')}:{email:f.get('email')});setMessage(r.message);if(reset)history.replaceState(history.state,'',location.pathname)}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}}}>{reset?<Field label="Mật khẩu mới (tối thiểu 12 ký tự)" name="password" type="password" minLength={12} required/>:<Field label="Email đăng ký" type="email" name="email" required/>}<Button disabled={busy}>{busy?'Đang gửi…':reset?'Đổi mật khẩu':'Gửi liên kết khôi phục'}</Button>{message&&<Alert>{message}</Alert>}</form><Link to="/dang-nhap">Về đăng nhập</Link></Card></div>}
